@@ -35,14 +35,75 @@ constexpr float STOP_DISTANCE_CM = 15.0f;
 Logic::Odometry odometry;
 float globalYawAngle = 0.0f;
 
+/**
+ * @brief Ergebnis eines Fahrmanövers.
+ */
+enum class ManeuverResult : uint8_t {
+    Ok,            ///< Ziel erreicht.
+    Tilt,          ///< Kippgrenze überschritten.
+    Timeout,       ///< Höchstdauer überschritten.
+    NoProgress,    ///< Kein messbarer Drehfortschritt (Blockade, IMU-Ausfall).
+    InvalidSensor, ///< Ungültiger Messwert (NaN oder unendlich).
+};
+
+/// Gesperrter Zustand nach einem Fehler: Rover steht bis zum Reset.
+bool faultLatched = false;
+ManeuverResult faultReason = ManeuverResult::Ok;
+
 // ==========================================================================
 // HILFSFUNKTIONEN
 // ==========================================================================
 
 /**
- * @brief Führt eine 180° Wende aus und aktualisiert dabei die Odometrie.
+ * @brief Klartext für Fehlermeldungen.
  */
-void performTurn180() {
+const __FlashStringHelper *maneuverResultText(ManeuverResult r) {
+    switch (r) {
+    case ManeuverResult::Ok:
+        return F("OK");
+    case ManeuverResult::Tilt:
+        return F("Kippgrenze");
+    case ManeuverResult::Timeout:
+        return F("Zeitgrenze");
+    case ManeuverResult::NoProgress:
+        return F("kein Drehfortschritt");
+    case ManeuverResult::InvalidSensor:
+        return F("ungültiger Messwert");
+    }
+    return F("unbekannt");
+}
+
+/**
+ * @brief Prüft, ob ein Messwert eine endliche Zahl ist.
+ */
+bool isValidReading(float value) { return !isnan(value) && !isinf(value); }
+
+/**
+ * @brief Stoppt die Motoren und sperrt jede weitere Fahrt bis zum Reset.
+ */
+void latchFault(ManeuverResult reason) {
+    HAL::Motor::stop();
+    faultLatched = true;
+    faultReason = reason;
+    Serial.print(F("!!! FEHLER: "));
+    Serial.print(maneuverResultText(reason));
+    Serial.println(F(" -> Motoren aus, Neustart nur per Reset"));
+}
+
+/**
+ * @brief Führt eine 180° Wende aus und aktualisiert dabei die Odometrie.
+ *
+ * @details
+ * Die Drehphase wird dreifach überwacht: Kippgrenze, Höchstdauer
+ * (@c Config::TurnTimeoutMs) und Drehfortschritt
+ * (@c Config::TurnMinProgressDeg innerhalb von
+ * @c Config::TurnStallTimeoutMs). Bei jedem Fehler stehen die Motoren,
+ * bevor die Funktion zurückkehrt.
+ *
+ * @return @c ManeuverResult::Ok nach erfolgreicher Wende, sonst der Grund
+ *         des Abbruchs. Der Aufrufer muss den Fehler sperren.
+ */
+ManeuverResult performTurn180() {
     Serial.println(F(">>> MANÖVER: Wende (180°) <<<"));
     HAL::Motor::stop();
     delay(500);
@@ -53,9 +114,16 @@ void performTurn180() {
     const float stopThreshold = targetDelta - 2.5f;
 
     float turnedAmount = 0.0f;
-    unsigned long lastTime = millis();
+    const unsigned long turnStart = millis();
+    unsigned long lastTime = turnStart;
+
+    // Fortschrittsüberwachung: größter bisher erreichter Drehwinkel
+    float progressMark = 0.0f;
+    unsigned long lastProgressTime = turnStart;
 
     HAL::Motor::setSpeed(-TURN_SPEED, TURN_SPEED);
+
+    ManeuverResult result = ManeuverResult::Ok;
 
     while (abs(turnedAmount) < stopThreshold) {
         HAL::Sensor::imuUpdate();
@@ -64,6 +132,17 @@ void performTurn180() {
         lastTime = now;
 
         float rate = HAL::Sensor::getYawRate();
+        float pitch = HAL::Sensor::getPitch();
+
+        // 0. Safety checks vor jeder Verwendung der Messwerte
+        if (!isValidReading(rate) || !isValidReading(pitch)) {
+            result = ManeuverResult::InvalidSensor;
+            break;
+        }
+        if (abs(pitch) > Config::TurnMaxPitchDeg) {
+            result = ManeuverResult::Tilt;
+            break;
+        }
 
         // 1. Fortschritt der Drehung messen
         turnedAmount += rate * dt;
@@ -76,18 +155,30 @@ void performTurn180() {
         odometry.update(globalYawAngle, dt, HAL::Sensor::getBatteryVoltage(),
                         false);
 
-        // Safety check
-        if (abs(HAL::Sensor::getPitch()) > 60.0f) {
-            HAL::Motor::stop();
-            return;
+        // 4. Fortschritt und Zeit überwachen
+        if (abs(turnedAmount) >= progressMark + Config::TurnMinProgressDeg) {
+            progressMark = abs(turnedAmount);
+            lastProgressTime = now;
+        }
+        if (now - lastProgressTime > Config::TurnStallTimeoutMs) {
+            result = ManeuverResult::NoProgress;
+            break;
+        }
+        if (now - turnStart > Config::TurnTimeoutMs) {
+            result = ManeuverResult::Timeout;
+            break;
         }
     }
 
     HAL::Motor::stop();
+    if (result != ManeuverResult::Ok)
+        return result;
+
     delay(1000);
 
     // Regler resetten, da wir jetzt in die Gegenrichtung schauen
     Logic::DriveAssistant::init();
+    return ManeuverResult::Ok;
 }
 
 // ==========================================================================
@@ -114,6 +205,19 @@ void setup() {
 }
 
 void loop() {
+    // 0. Gesperrter Fehlerzustand: keine neue Fahrt, nur Meldung
+    if (faultLatched) {
+        HAL::Motor::stop();
+        static unsigned long lastFaultPrint = 0;
+        if (millis() - lastFaultPrint > 1000) {
+            lastFaultPrint = millis();
+            Serial.print(F("[FEHLER] "));
+            Serial.print(maneuverResultText(faultReason));
+            Serial.println(F(" | Reset erforderlich"));
+        }
+        return;
+    }
+
     // 1. Zeit & Physik
     static unsigned long lastLoopTime = 0;
     unsigned long now = millis();
@@ -135,7 +239,11 @@ void loop() {
 
     if (dist > 0.1f && dist < STOP_DISTANCE_CM) {
         // Hindernis -> Wenden
-        performTurn180();
+        ManeuverResult result = performTurn180();
+        if (result != ManeuverResult::Ok) {
+            latchFault(result);
+            return;
+        }
         lastLoopTime = millis(); // Timer reset nach blockierendem Manöver
     } else {
         // Freie Fahrt -> PID Cruise
