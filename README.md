@@ -106,6 +106,7 @@ mars-rover/
 │   ├── doxygen/            # Generierte HTML-API-Doku (nicht eingecheckt)
 │   ├── hardware/           # Hintergrund zu Rover und Hardware
 │   ├── images/             # Abbildungen
+│   ├── Robotik-Engineering/ # Notizen zum Ausbau: Pi 5, ROS 2, Kamera, Mapping, Chassis
 │   └── steam/              # Konzept, Roadmap, Kanban, Phasen-Notizen
 ├── include/                # Zentrale Konfiguration
 │   ├── Config.h            # Systemkonfiguration (constexpr)

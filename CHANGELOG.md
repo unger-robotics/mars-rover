@@ -18,6 +18,10 @@ Das Format orientiert sich an [Keep a Changelog](https://keepachangelog.com/en/1
 * `performTurn180()` liefert ein `ManeuverResult`. Die Grenzwerte der Wende stehen in `Config.h` und sind vorläufig: am Rover nachmessen.
 * **README:** Sicherheitsverhalten der Wende beschrieben, Aussagen zum Non-Blocking-Design an den Code angepasst, Links zu Roadmap und Doxygen sowie Ordnerstruktur korrigiert.
 
+### ➕ Hinzugefügt (Added)
+
+* **`docs/Robotik-Engineering/`:** neun Notizen zum Ausbau (Raspberry Pi 5, ROS 2, Kamera, Mapping, Chassis), bisher nur auf dem Zweig `feature/phase2-interaction`. Dessen übrige Änderungen stehen seit `485aefe` bereits in `main`.
+
 ---
 
 ## [1.2.0] - 2025-11-25
