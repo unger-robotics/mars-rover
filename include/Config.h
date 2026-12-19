@@ -89,7 +89,53 @@ constexpr uint8_t SpeedTurn = 80;
 constexpr float ObstacleStopDistCm = 15.0f;
 
 // ==========================================================================
-// 3. DIAGNOSE & TEST
+// 3. WENDE-ÜBERWACHUNG (SAFETY)
+// ==========================================================================
+//
+// Vorläufige Werte. Die 180°-Wende dauerte in der Simulation mit 90 °/s
+// rund 2 s. Die zulässigen Zeiten am konkreten Rover nachmessen
+// (verschiedene Böden, voller und fast leerer Akku) und hier eintragen.
+
+/**
+ * @brief Höchstdauer der Drehphase einer 180°-Wende.
+ *
+ * @details
+ * Wird sie überschritten, stoppt der Rover und sperrt den Wiederanlauf.
+ *
+ * @unit Millisekunden (ms)
+ */
+constexpr unsigned long TurnTimeoutMs = 5000UL;
+
+/**
+ * @brief Höchstdauer ohne messbaren Drehfortschritt.
+ *
+ * @details
+ * Erkennt blockierte Räder, durchdrehende Räder ohne Drehung des Rovers
+ * und eine ausgefallene IMU (Gierrate bleibt bei 0 °/s stehen).
+ *
+ * @unit Millisekunden (ms)
+ */
+constexpr unsigned long TurnStallTimeoutMs = 800UL;
+
+/**
+ * @brief Mindestzuwachs des Drehwinkels, der als Fortschritt zählt.
+ *
+ * @details
+ * Muss deutlich über der Drift des Gyroskops innerhalb von
+ * @c TurnStallTimeoutMs liegen.
+ *
+ * @unit Grad (°)
+ */
+constexpr float TurnMinProgressDeg = 5.0f;
+
+/**
+ * @brief Kippgrenze (Längsneigung) während der Wende.
+ * @unit Grad (°)
+ */
+constexpr float TurnMaxPitchDeg = 60.0f;
+
+// ==========================================================================
+// 4. DIAGNOSE & TEST
 // ==========================================================================
 
 /**
