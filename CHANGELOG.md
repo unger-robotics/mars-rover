@@ -6,6 +6,20 @@ Das Format orientiert sich an [Keep a Changelog](https://keepachangelog.com/en/1
 
 ---
 
+## [Unreleased]
+
+### 🩹 Behoben (Fixed)
+
+* **Wende ohne Zeitgrenze:** `performTurn180()` drehte bei ausbleibender Gierrate (blockierte Räder, IMU-Ausfall) unbegrenzt weiter. Die Drehphase wird jetzt auf Höchstdauer (`Config::TurnTimeoutMs`), Drehfortschritt (`Config::TurnMinProgressDeg` innerhalb von `Config::TurnStallTimeoutMs`) und gültige Messwerte überwacht.
+* **Weiterfahrt nach Kippen in der Wende:** Nach Überschreiten der Kippgrenze kehrte die Wende zurück und die `loop()` fuhr normal weiter. Jeder Abbruch der Wende stoppt jetzt die Motoren und sperrt den Wiederanlauf bis zum Reset.
+
+### 🔄 Geändert (Changed)
+
+* `performTurn180()` liefert ein `ManeuverResult`. Die Grenzwerte der Wende stehen in `Config.h` und sind vorläufig: am Rover nachmessen.
+* **README:** Sicherheitsverhalten der Wende beschrieben, Aussagen zum Non-Blocking-Design an den Code angepasst, Links zu Roadmap und Doxygen sowie Ordnerstruktur korrigiert.
+
+---
+
 ## [1.2.0] - 2025-11-25
 
 ### 🚀 Phase 1 Finalisierung (Stabilisierung & Doku)
